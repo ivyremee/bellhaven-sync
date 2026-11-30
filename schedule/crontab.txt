@@ -1,0 +1,4 @@
+# Alternative to the GitHub Actions workflow: run on the same box as the review app so both
+# share state.db. flock prevents overlapping runs. Install with: crontab schedule/crontab.txt
+CRON_TZ=America/Los_Angeles
+17 3 * * * cd /opt/bellhaven-sync && BH_TOKEN=$(cat /opt/bellhaven-sync/.token) flock -n /tmp/bellhaven-sync.lock .venv/bin/python run_pipeline.py run >> logs/pipeline.log 2>&1

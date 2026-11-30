@@ -1,0 +1,101 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Bellhaven CRM review</title>
+<style>
+  body { font: 14px/1.45 -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; background: #f6f7f9; color: #1d2330; }
+  header { background: #1d2330; color: #fff; padding: 14px 24px; }
+  header small { color: #a9b1c2; margin-left: 12px; }
+  nav { padding: 10px 24px; background: #fff; border-bottom: 1px solid #e3e6ec; }
+  nav a { margin-right: 18px; text-decoration: none; color: #4b5568; }
+  nav a.on { color: #1d2330; font-weight: 600; border-bottom: 2px solid #2f6fed; padding-bottom: 8px; }
+  main { padding: 20px 24px; max-width: 1150px; }
+  .card { background: #fff; border: 1px solid #e3e6ec; border-radius: 8px; padding: 16px 18px; margin-bottom: 16px; }
+  .card h3 { margin: 0 0 6px; font-size: 16px; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em;
+           padding: 2px 8px; border-radius: 10px; margin-right: 6px; background: #eef1f6; color: #4b5568; }
+  .k-create { background: #e3f4e8; color: #17663a; } .k-update { background: #e6efff; color: #1f4fb8; }
+  .k-reparent { background: #fff1db; color: #8a5300; } .k-chow { background: #fde4e4; color: #9b1c1c; }
+  .k-duplicate { background: #efe6fb; color: #5b2a9a; } .k-chow_link { background: #fde4e4; color: #9b1c1c; }
+  .k-flag_missing { background: #fff7cc; color: #6b5800; } .conf-medium { background: #ffe9c7; color: #8a5300; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 13px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #eef0f4; vertical-align: top; }
+  th { color: #6b7385; font-weight: 500; width: 150px; }
+  tr.diff td { background: #fff6e0; }
+  ul.reasons { margin: 6px 0 10px 18px; padding: 0; }
+  pre { background: #f3f5f8; padding: 10px; border-radius: 6px; font-size: 12px; overflow-x: auto; margin: 6px 0; }
+  .links a { margin-right: 14px; }
+  form { display: flex; gap: 8px; margin-top: 10px; }
+  input[type=text] { flex: 1; padding: 6px 8px; border: 1px solid #ccd2dc; border-radius: 6px; }
+  button { padding: 6px 14px; border-radius: 6px; border: 0; cursor: pointer; font-weight: 600; }
+  .approve { background: #1f8a4c; color: #fff; } .reject { background: #e9ecf1; color: #9b1c1c; }
+  .err { color: #9b1c1c; } .ok { color: #17663a; }
+  .muted { color: #6b7385; }
+</style>
+</head>
+<body>
+<header><strong>Bellhaven → CRM reconciliation</strong>
+  {% if last_run %}<small>last pipeline run {{ last_run.started }}</small>{% endif %}</header>
+<nav>
+  {% for t in tabs %}
+    <a href="?tab={{ t }}" class="{{ 'on' if t == tab }}">{{ labels.get(t, t)|capitalize }} ({{ counts[t] }})</a>
+  {% endfor %}
+</nav>
+<main>
+{% if not items %}<p class="muted">Nothing here.</p>{% endif %}
+{% for it in items %}
+  {% set p = it.p %}
+  <div class="card" id="{{ it.fingerprint }}">
+    <span class="badge k-{{ p.kind }}">{{ p.kind|replace('_', ' ') }}</span>
+    <span class="badge conf-{{ p.confidence }}">{{ p.confidence }} confidence</span>
+    <h3>{{ p.title }}</h3>
+    <ul class="reasons">{% for r in p.evidence.reasons %}<li>{{ r }}</li>{% endfor %}</ul>
+
+    <table>
+      <tr><th></th><th>Website</th><th>CRM {% if p.evidence.crm %}({{ p.evidence.crm.id }}){% endif %}</th></tr>
+      {% for label, w, c in compare_rows(p) %}
+        <tr class="{{ 'diff' if w and c and w|string|lower != c|string|lower and label not in ('Care', 'Phone') }}">
+          <th>{{ label }}</th><td>{{ w }}</td><td>{{ c }}</td></tr>
+      {% endfor %}
+    </table>
+
+    {% if p.evidence.survivor %}<p class="muted">Surviving record: {{ p.evidence.survivor.name }} ({{ p.evidence.survivor.id }}),
+       parent {{ p.evidence.survivor.parent_name }}, revenue {{ p.evidence.survivor.lifetime_revenue }}, AR {{ p.evidence.survivor.outstanding_ar }}</p>{% endif %}
+    {% if p.evidence.current_owner_record %}<p class="muted">Same address: {{ p.evidence.current_owner_record.name }}
+       ({{ p.evidence.current_owner_record.id }}) under {{ p.evidence.current_owner_record.parent_name }}</p>{% endif %}
+
+    {% if p.kind != 'confirmed' %}
+      <strong>What approving will do</strong>
+      {% if p.create %}<pre>POST /accounts {{ p.create|pretty }}</pre>{% endif %}
+      {% if p.changes %}<pre>PATCH /accounts/{{ p.account_id or '<new>' }} {{ p.changes|pretty }}</pre>{% endif %}
+    {% endif %}
+
+    <div class="links">
+      {% if p.evidence.website %}<a href="{{ p.evidence.website.url }}" target="_blank">Website page ↗</a>{% endif %}
+      {% if p.account_id and crm_browser %}<a href="{{ crm_browser }}/{{ p.account_id }}" target="_blank">CRM record ↗</a>{% endif %}
+      {% if p.evidence.survivor and crm_browser %}<a href="{{ crm_browser }}/{{ p.evidence.survivor.id }}" target="_blank">Survivor ↗</a>{% endif %}
+    </div>
+
+    {% if it.status in ('applied', 'approved', 'failed', 'rejected') %}
+      <p>Decision: <strong>{{ it.status }}</strong> at {{ it.decided_at }}{% if it.reviewer_note %} — “{{ it.reviewer_note }}”{% endif %}</p>
+    {% endif %}
+    {% if it.result %}{% set res = it.result|fromjson %}
+      {% if res.error %}<p class="err">Error: {{ res.error }}</p>{% endif %}
+      {% if res.link %}<p class="ok">Landed in CRM: <a href="{{ res.link }}" target="_blank">{{ res.created_id or p.account_id }} ↗</a>
+        {% if res.old_link %} · old record <a href="{{ res.old_link }}" target="_blank">{{ p.account_id }} ↗</a>{% endif %}</p>{% endif %}
+    {% endif %}
+
+    {% if it.status in ('pending', 'failed') %}
+      <form method="post" action="/decide/{{ it.fingerprint }}">
+        <input type="hidden" name="tab" value="{{ tab }}">
+        <input type="text" name="note" placeholder="Reviewer note (optional)">
+        <button class="approve" name="action" value="approve">{{ 'Retry' if it.status == 'failed' else 'Approve' }}</button>
+        <button class="reject" name="action" value="reject">Reject</button>
+      </form>
+    {% endif %}
+  </div>
+{% endfor %}
+</main>
+</body>
+</html>
